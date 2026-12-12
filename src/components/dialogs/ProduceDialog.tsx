@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { GEN_FUNCTIONS, hasPlaceholders, render } from "../../lib/generators";
 import { connOf, useApp, type Overlay, type ProduceDraft } from "../../state";
 import { produceAndReport } from "../../lib/drafts";
@@ -138,7 +138,7 @@ export default function ProduceDialog({ overlay }: { overlay: Extract<Overlay, {
   };
 
   return (
-    <div className="modal" style={{ top: 50, width: 1020, height: "min(800px, calc(100% - 80px))" }}>
+    <div className="modal" style={{ top: 50, width: "min(1020px, calc(100% - 40px))", height: "min(800px, calc(100% - 80px))" }}>
       <div style={{ height: 58, flex: "none", display: "flex", alignItems: "center", gap: 12, padding: "0 12px 0 20px", borderBottom: "1px solid var(--line)" }}>
         <span style={{ fontSize: 15, fontWeight: 600 }}>Produce message</span>
         <div className="input mono" style={{ width: 280, height: 32, marginLeft: 8, fontSize: 12.5 }}>
@@ -158,8 +158,9 @@ export default function ProduceDialog({ overlay }: { overlay: Extract<Overlay, {
         <div style={{ minHeight: 0, display: "flex", flexDirection: "column", padding: "14px 16px 16px 20px", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span className="caps">VALUE</span>
-            <span className="mono" style={{ height: 24, display: "flex", alignItems: "center", gap: 6, padding: "0 8px", borderRadius: 4, fontSize: 11.5, fontWeight: 500, marginLeft: 6, background: v.ok === false ? "var(--err-bg)" : v.ok ? "var(--ok-bg)" : "var(--raised)", color: v.ok === false ? "var(--err)" : v.ok ? "var(--ok)" : "var(--muted)" }}>
-              <Icon name={v.ok === false ? "ph-warning" : v.ok ? "ph-check" : "ph-text-aa"} />{v.label}
+            <span className="mono" style={{ height: 24, minWidth: 0, overflow: "hidden", display: "flex", alignItems: "center", gap: 6, padding: "0 8px", borderRadius: 4, fontSize: 11.5, fontWeight: 500, marginLeft: 6, background: v.ok === false ? "var(--err-bg)" : v.ok ? "var(--ok-bg)" : "var(--raised)", color: v.ok === false ? "var(--err)" : v.ok ? "var(--ok)" : "var(--muted)" }}>
+              <Icon name={v.ok === false ? "ph-warning" : v.ok ? "ph-check" : "ph-text-aa"} />
+              <span className="ellipsis" title={v.label}>{v.label}</span>
             </span>
             <div className="spacer" />
             <FunctionsMenu disabled={binary} onPick={insertAtCursor} />
@@ -303,34 +304,140 @@ export default function ProduceDialog({ overlay }: { overlay: Extract<Overlay, {
 
 /** Picks a placeholder function to insert into the value. */
 function FunctionsMenu({ disabled, onPick }: { disabled: boolean; onPick: (text: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const popoverId = `ks-fn-popover-${uid}`;
+  const anchorName = `--ks-fn-anchor-${uid}`;
+  const nativePopover = typeof HTMLElement !== "undefined" && Object.hasOwn(HTMLElement.prototype, "popover");
+  const nativeAnchor = typeof CSS !== "undefined" && CSS.supports("position-area: block-end");
+
+  const [fallbackOpen, setFallbackOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const placeFallback = () => {
+    const tr = triggerRef.current?.getBoundingClientRect();
+    const pop = popoverRef.current;
+    if (!tr || !pop) return;
+    const gap = 4;
+    const pad = 12;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = pop.getBoundingClientRect();
+    const pw = rect.width || Math.min(460, vw - pad * 2);
+    const ph = rect.height || 340;
+    let top = tr.bottom + gap;
+    if (top + ph > vh - pad && tr.top - gap - ph >= pad) top = tr.top - gap - ph;
+    top = Math.max(pad, Math.min(top, vh - pad - ph));
+    let left = tr.left;
+    if (left + pw > vw - pad && tr.right - pw >= pad) left = tr.right - pw;
+    left = Math.max(pad, Math.min(left, vw - pad - pw));
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  };
+
+  // Fallback viewport positioning for webviews without CSS Anchor Positioning.
   useEffect(() => {
-    if (!open) return;
+    if (!nativePopover || nativeAnchor) return;
+    const pop = popoverRef.current;
+    if (!pop) return;
+    const onBeforeToggle = (e: Event) => {
+      if ((e as ToggleEvent).newState === "open") placeFallback();
+    };
+    const onToggle = (e: Event) => {
+      const open = (e as ToggleEvent).newState === "open";
+      if (open) {
+        placeFallback();
+        window.addEventListener("resize", placeFallback);
+      } else {
+        window.removeEventListener("resize", placeFallback);
+      }
+    };
+    pop.addEventListener("beforetoggle", onBeforeToggle);
+    pop.addEventListener("toggle", onToggle);
+    return () => {
+      pop.removeEventListener("beforetoggle", onBeforeToggle);
+      pop.removeEventListener("toggle", onToggle);
+      window.removeEventListener("resize", placeFallback);
+    };
+  }, [nativePopover, nativeAnchor]);
+
+  // Fallback toggle/light-dismiss for older webviews without the Popover API.
+  useEffect(() => {
+    if (nativePopover || !fallbackOpen) return;
+    placeFallback();
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!popoverRef.current?.contains(t) && !triggerRef.current?.contains(t)) setFallbackOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFallbackOpen(false);
     };
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [open]);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("resize", placeFallback);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("resize", placeFallback);
+    };
+  }, [nativePopover, fallbackOpen]);
+
+  useEffect(() => {
+    if (!disabled) return;
+    if (nativePopover) {
+      try {
+        if (popoverRef.current?.matches(":popover-open")) popoverRef.current.hidePopover();
+      } catch {
+        // ignore if unsupported
+      }
+    } else {
+      setFallbackOpen(false);
+    }
+  }, [disabled, nativePopover]);
+
+  const close = () => {
+    if (nativePopover) popoverRef.current?.hidePopover();
+    else setFallbackOpen(false);
+  };
+
   return (
-    <div ref={ref} style={{ position: "relative" }}>
-      <button className="btn outline sm" style={{ fontWeight: 400 }} onClick={() => setOpen(!open)} disabled={disabled}>
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="btn outline sm"
+        style={{ fontWeight: 400, ...(nativeAnchor ? ({ anchorName } as CSSProperties) : undefined) }}
+        popoverTarget={nativePopover ? popoverId : undefined}
+        onClick={nativePopover ? undefined : () => setFallbackOpen((v) => !v)}
+        disabled={disabled}
+      >
         <Icon name="ph-function" color="var(--muted)" />Functions<Icon name="ph-caret-down" color="var(--faint)" />
       </button>
-      {open && (
-        <div className="popover" style={{ top: 30, left: 0, width: 400, display: "flex", flexDirection: "column", gap: 2 }}>
+      <div
+        ref={popoverRef}
+        id={popoverId}
+        popover="auto"
+        className={`popover anchored-popover${!nativePopover && fallbackOpen ? " is-open" : ""}`}
+        style={{ width: "min(460px, calc(100vw - 24px))", ...(nativeAnchor ? ({ positionAnchor: anchorName } as CSSProperties) : undefined) }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <div style={{ padding: "6px 10px 8px", fontSize: 11.5, color: "var(--muted)", lineHeight: 1.45 }}>
             Filled in separately for every message sent. Also work in the key and header values.
           </div>
           {GEN_FUNCTIONS.map((f) => (
-            <div key={f.name} className="menu-item" onMouseDown={(e) => e.preventDefault()} onClick={() => { onPick(f.insert); setOpen(false); }}>
+            <button
+              key={f.name}
+              type="button"
+              className="menu-item"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { onPick(f.insert); close(); }}
+            >
               <span className="mono ellipsis" style={{ fontSize: 12, color: "var(--syn-key)" }}>{f.insert}</span>
-              <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--faint)", flex: "none" }}>{f.description}</span>
-            </div>
+              <span style={{ marginLeft: "auto", paddingLeft: 12, fontSize: 11.5, color: "var(--faint)", flex: "none" }}>{f.description}</span>
+            </button>
           ))}
         </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 }

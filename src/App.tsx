@@ -56,9 +56,17 @@ export default function App() {
   }, [conn, tab?.topic]);
 
   useEffect(() => {
+    const hasOpenPopover = () => {
+      try {
+        return !!document.querySelector(":popover-open, .anchored-popover.is-open");
+      } catch {
+        return !!document.querySelector(".anchored-popover.is-open");
+      }
+    };
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === "Escape" && useApp.getState().overlay) {
+        if (hasOpenPopover()) return;
         setOverlay(null);
         return;
       }

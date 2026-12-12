@@ -182,8 +182,28 @@ select option { background: var(--panel); color: var(--text); }
   position: absolute; z-index: 30; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px;
   box-shadow: var(--shadow); padding: 6px;
 }
-.menu-item { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 5px; cursor: pointer; font-size: 12.5px; }
+.popover.anchored-popover[popover] {
+  position: fixed; color: var(--text); max-block-size: calc(100dvb - 24px); overflow-y: auto;
+}
+@supports (position-area: block-end) {
+  .popover.anchored-popover[popover] {
+    inset: auto; margin: 0; margin-block: 4px;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+@supports not (position-area: block-end) {
+  .popover.anchored-popover[popover] { inset: auto; margin: 0; }
+}
+@supports not selector(:popover-open) {
+  .popover.anchored-popover[popover]:not(.is-open) { display: none; }
+}
+.menu-item {
+  width: 100%; border: none; background: transparent; text-align: left;
+  height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 5px; cursor: pointer; font-size: 12.5px;
+}
 .menu-item:hover, .menu-item.active { background: var(--hover); }
+.menu-item:focus-visible { background: var(--hover); outline: 1px solid var(--accent); outline-offset: -1px; }
 
 .banner { padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; border-radius: 6px; }
 .banner.ok { background: var(--ok-bg); border: 1px solid var(--ok-line); }
