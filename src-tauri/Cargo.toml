@@ -1,6 +1,6 @@
 [package]
 name = "kafka-suite"
-version = "2.0.0"
+version = "2.1.0"
 description = "Desktop Kafka cluster viewer"
 authors = ["Samet Akbal"]
 edition = "2021"
