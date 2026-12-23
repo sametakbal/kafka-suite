@@ -147,6 +147,15 @@ export async function setWindowTitle(title: string) {
   await getCurrentWindow().setTitle(title);
 }
 
+/** Opens a verified external URL in the OS default browser. */
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!inTauri) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke<void>("open_external_url", { url });
+}
+
 /** Keyring keys for a connection's secrets. */
 export const secretKey = {
   password: (id: string) => id,

@@ -19,6 +19,7 @@ import ProduceDialog from "./components/dialogs/ProduceDialog";
 import CreateTopicDialog from "./components/dialogs/CreateTopicDialog";
 import SettingsDialog from "./components/dialogs/SettingsDialog";
 import CommandPalette from "./components/dialogs/CommandPalette";
+import UpdateDialog from "./components/dialogs/UpdateDialog";
 import ErrorBoundary from "./components/ErrorBoundary";
 
 function useResolvedTheme() {
@@ -65,7 +66,9 @@ export default function App() {
     };
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape" && useApp.getState().overlay) {
+      const currentOverlay = useApp.getState().overlay;
+      if (e.key === "Escape" && currentOverlay) {
+        if (currentOverlay.kind === "update") return;
         if (hasOpenPopover()) return;
         setOverlay(null);
         return;
@@ -118,13 +121,14 @@ export default function App() {
       </div>
       <StatusBar />
 
-      {overlay && <div className="scrim" onClick={() => setOverlay(null)} />}
+      {overlay && overlay.kind !== "update" && <div className="scrim" onClick={() => setOverlay(null)} />}
       <ErrorBoundary key={overlay?.kind ?? "none"} onReset={() => setOverlay(null)}>
       {overlay?.kind === "connection" && <ConnectionDrawer key={overlay.connId ?? "new"} connId={overlay.connId} />}
       {overlay?.kind === "produce" && <ProduceDialog key={overlay.connId + overlay.topic} overlay={overlay} />}
       {overlay?.kind === "createTopic" && <CreateTopicDialog connId={overlay.connId} />}
       {overlay?.kind === "settings" && <SettingsDialog />}
       {overlay?.kind === "palette" && <CommandPalette />}
+      {overlay?.kind === "update" && <UpdateDialog />}
       </ErrorBoundary>
       <Toast />
     </div>

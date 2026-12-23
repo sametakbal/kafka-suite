@@ -2,10 +2,11 @@ import { create } from "zustand";
 import { api, asKError, events, secretKey, secrets, store, type ConnSecrets, type LegacyConnection } from "./lib/rpc";
 import { decorate, newestFirst, uid } from "./lib/format";
 import type {
-  ClusterInfo, Connection, KError, KMessage, LiveBatch, LiveFailure, ProduceHeader, SaslMechanism, SecurityProtocol, Settings,
+  ClusterInfo, Connection, KError, KMessage, LiveBatch, LiveFailure, ProduceHeader, ReleaseInfo, SaslMechanism, SecurityProtocol, Settings,
   Template, TopicInfo,
 } from "./lib/types";
 import { normalizeProtocol } from "./lib/protocol";
+import { fetchLatestRelease, isNewerVersion } from "./lib/updates";
 
 export type ConnState = "disconnected" | "connecting" | "connected" | "error";
 
@@ -71,7 +72,8 @@ export type Overlay =
   | { kind: "produce"; connId: string; topic: string; draft?: Partial<ProduceDraft>; draftName?: string }
   | { kind: "createTopic"; connId: string }
   | { kind: "settings" }
-  | { kind: "palette" };
+  | { kind: "palette" }
+  | { kind: "update" };
 
 export interface Toast {
   id: number;
@@ -81,7 +83,9 @@ export interface Toast {
   actions?: { label: string; run: () => void }[];
 }
 
-export const DEFAULT_SETTINGS: Settings = { theme: "dark", messageLimit: 50, liveBuffer: 100, showControlChars: false };
+export const DEFAULT_SETTINGS: Settings = {
+  theme: "dark", messageLimit: 50, liveBuffer: 100, showControlChars: false, checkUpdates: true,
+};
 
 export function newConnection(): Connection {
   return {
@@ -110,8 +114,13 @@ interface AppState {
   toast: Toast | null;
   /** Connection highlighted when no tab is open (sidebar selection). */
   focusConn: string | null;
+  /** Latest GitHub release when newer than the running build. */
+  availableUpdate: ReleaseInfo | null;
+  checkingUpdate: boolean;
 
   init: () => Promise<void>;
+  checkForUpdates: (silent?: boolean) => Promise<"available" | "up-to-date" | "error">;
+  skipUpdateVersion: (version: string) => Promise<void>;
   saveSettings: (s: Partial<Settings>) => Promise<void>;
   saveTemplates: (t: Template[]) => Promise<void>;
   saveConnection: (c: Connection, s: ConnSecrets) => Promise<void>;
@@ -189,6 +198,8 @@ export const useApp = create<AppState>((set, get) => {
     overlay: null,
     toast: null,
     focusConn: null,
+    availableUpdate: null,
+    checkingUpdate: false,
 
     async init() {
       void events.onLive(onLive);
@@ -208,13 +219,43 @@ export const useApp = create<AppState>((set, get) => {
           if (imported) await persistConnections(connections);
         }
       }
+      const mergedSettings = { ...DEFAULT_SETTINGS, ...(settings ?? {}) };
       set({
-        ready: true, connections, settings: { ...DEFAULT_SETTINGS, ...(settings ?? {}) }, templates: templates?.templates ?? [],
+        ready: true, connections, settings: mergedSettings, templates: templates?.templates ?? [],
         focusConn: connections[0]?.id ?? null,
       });
       if (imported) {
         get().showToast({ tone: "ok", title: `Imported ${imported} connection${imported === 1 ? "" : "s"} from Kafka Suite 1.x`, sub: "Passwords were moved to the OS keychain" });
       }
+      if (mergedSettings.checkUpdates) {
+        void get().checkForUpdates(true);
+      }
+    },
+
+    async checkForUpdates(silent = false) {
+      if (get().checkingUpdate) return "up-to-date";
+      set({ checkingUpdate: true });
+      try {
+        const release = await fetchLatestRelease();
+        if (release && isNewerVersion(release.version, __APP_VERSION__)) {
+          set({ availableUpdate: release });
+          const skipped = get().settings.skippedVersion === release.version;
+          if (!silent || (!skipped && !get().overlay)) {
+            set({ overlay: { kind: "update" } });
+          }
+          return "available";
+        }
+        set({ availableUpdate: null });
+        return "up-to-date";
+      } catch {
+        return "error";
+      } finally {
+        set({ checkingUpdate: false });
+      }
+    },
+
+    async skipUpdateVersion(version) {
+      await get().saveSettings({ skippedVersion: version });
     },
 
     async saveSettings(patch) {

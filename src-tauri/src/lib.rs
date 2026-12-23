@@ -105,6 +105,50 @@ fn file_write_base64(path: String, data: String) -> Result<(), String> {
     std::fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))
 }
 
+const ALLOWED_URL_PREFIX: &str = "https://github.com/sametakbal/kafka-suite";
+
+fn validate_external_url(url: &str) -> Result<&str, String> {
+    if !url.starts_with(ALLOWED_URL_PREFIX)
+        || url.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("Refused to open disallowed URL".to_string());
+    }
+    Ok(url)
+}
+
+/// Opens a verified project URL (e.g. a GitHub release page) in the user's default browser.
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let url = validate_external_url(&url)?;
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut c = std::process::Command::new("rundll32.exe");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c.creation_flags(CREATE_NO_WINDOW);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("failed to open browser: {e}"))?;
+    Ok(())
+}
+
 /// Bundled runtime + jar when installed; in development falls back to the local build and the
 /// JDK on JAVA_HOME / PATH.
 fn resolve_launch(resource_dir: Option<PathBuf>) -> Launch {
@@ -165,7 +209,8 @@ pub fn run() {
             file_read_text,
             file_read_base64,
             file_write_text,
-            file_write_base64
+            file_write_base64,
+            open_external_url
         ])
         .build(tauri::generate_context!())
         .expect("error while building kafka-suite");
@@ -188,5 +233,13 @@ mod tests {
         let mut p = json!({ "conn": { "id": "", "password": "typed" } });
         fill_secrets(&mut p).unwrap();
         assert_eq!(p["conn"]["password"], "typed");
+    }
+
+    #[test]
+    fn external_url_validation_allows_only_project_github_urls() {
+        assert!(validate_external_url("https://github.com/sametakbal/kafka-suite/releases/tag/v2.1.0").is_ok());
+        assert!(validate_external_url("https://example.com/evil").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("https://github.com/sametakbal/kafka-suite/releases\nrm -rf").is_err());
     }
 }

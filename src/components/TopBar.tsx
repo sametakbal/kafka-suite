@@ -7,6 +7,7 @@ export default function TopBar() {
   const conn = useApp((s) => connOf(s, tab?.connId ?? s.focusConn));
   const status = useApp((s) => (conn ? s.status[conn.id] : undefined));
   const live = useApp((s) => (tab ? s.views[tab.id]?.live : false));
+  const availableUpdate = useApp((s) => s.availableUpdate);
   const setOverlay = useApp((s) => s.setOverlay);
   const refreshMessages = useApp((s) => s.refreshMessages);
   const loadTopics = useApp((s) => s.loadTopics);
@@ -29,6 +30,17 @@ export default function TopBar() {
         <div style={{ width: 24, height: 24, borderRadius: 6, background: "var(--accent)", color: "var(--accent-ink)", display: "grid", placeItems: "center", font: "600 11px 'JetBrains Mono',monospace" }}>ks</div>
         <span style={{ fontWeight: 600, fontSize: 13.5 }}>kafka-suite</span>
         <span className="mono" style={{ fontSize: 11, color: "var(--faint)" }}>{__APP_VERSION__}</span>
+        {availableUpdate && (
+          <button
+            className="btn xs"
+            onClick={() => setOverlay({ kind: "update" })}
+            title={`New version v${availableUpdate.version} available`}
+            style={{ background: "var(--accent-bg)", borderColor: "var(--accent-line)", color: "var(--accent)", height: 20, padding: "0 7px", fontSize: 10.5 }}
+          >
+            <Icon name="ph-arrow-circle-up" size={12} />
+            v{availableUpdate.version}
+          </button>
+        )}
       </div>
       {conn && (
         <button

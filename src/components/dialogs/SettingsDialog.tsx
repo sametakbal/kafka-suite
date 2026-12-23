@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useApp } from "../../state";
 import { secretKey, secrets, store } from "../../lib/rpc";
 import type { Settings, Theme } from "../../lib/types";
-import { Icon, Switch } from "../ui";
+import { Icon, Spinner, Switch } from "../ui";
 import { KEYCHAIN } from "./ConnectionDrawer";
 import { isSecured } from "../../lib/protocol";
 
@@ -35,9 +35,19 @@ function NumberSetting({ field, min, max, note }: { field: "messageLimit" | "liv
 export default function SettingsDialog() {
   const settings = useApp((s) => s.settings);
   const connections = useApp((s) => s.connections);
-  const { saveSettings, setOverlay, showToast } = useApp.getState();
+  const checkingUpdate = useApp((s) => s.checkingUpdate);
+  const availableUpdate = useApp((s) => s.availableUpdate);
+  const { saveSettings, setOverlay, showToast, checkForUpdates } = useApp.getState();
   const [confirm, setConfirm] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const saved = connections.filter((c) => c.savePassword && isSecured(c.securityProtocol));
+
+  const runUpdateCheck = async () => {
+    setUpdateMsg(null);
+    const result = await checkForUpdates(false);
+    if (result === "up-to-date") setUpdateMsg(`You're up to date (v${__APP_VERSION__})`);
+    else if (result === "error") setUpdateMsg("Could not reach GitHub Releases");
+  };
 
   const forgetAll = async () => {
     for (const c of saved) {
@@ -84,6 +94,26 @@ export default function SettingsDialog() {
             <Switch on={settings.showControlChars} onChange={(v) => void saveSettings({ showControlChars: v })} />
             Show as markers
             <span className="mono" style={{ fontSize: 11, color: "var(--faint)" }}>e.g. A<span style={{ color: "var(--warn)" }}>[SOH]</span>B<span>[CR][LF]</span> · ␍␊ in the list</span>
+          </div>
+        </Row>
+        <Row title="Updates" sub={`Current version v${__APP_VERSION__}`}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, cursor: "pointer" }} onClick={() => void saveSettings({ checkUpdates: !settings.checkUpdates })}>
+              <Switch on={settings.checkUpdates} onChange={(v) => void saveSettings({ checkUpdates: v })} />
+              Check for new releases on startup
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <button className="btn sm" onClick={() => void runUpdateCheck()} disabled={checkingUpdate}>
+                {checkingUpdate ? <Spinner size={12} /> : <Icon name="ph-arrows-clockwise" />}
+                Check now
+              </button>
+              {availableUpdate && (
+                <button className="btn link sm" onClick={() => setOverlay({ kind: "update" })}>
+                  View v{availableUpdate.version}
+                </button>
+              )}
+              {updateMsg && <span style={{ fontSize: 12, color: "var(--muted)" }}>{updateMsg}</span>}
+            </div>
           </div>
         </Row>
         <div style={{ marginTop: 16, padding: 14, display: "flex", gap: 12, borderRadius: 7, background: "var(--bg)", border: "1px solid var(--line)" }}>

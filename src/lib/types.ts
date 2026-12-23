@@ -38,6 +38,20 @@ export interface Settings {
   liveBuffer: number;
   /** Show CR, LF, SOH, STX, ETX… as visible markers in values. */
   showControlChars: boolean;
+  /** Check GitHub Releases for newer versions on startup. */
+  checkUpdates: boolean;
+  /** Release version the user chose to skip notifying about on startup. */
+  skippedVersion?: string;
+}
+
+export interface ReleaseInfo {
+  /** Normalized version without leading "v", e.g. "2.1.0". */
+  version: string;
+  tagName: string;
+  name: string;
+  body: string;
+  url: string;
+  publishedAt: string | null;
 }
 
 export interface ProduceHeader {
